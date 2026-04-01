@@ -1,0 +1,86 @@
+<?php
+
+namespace App\Services\Parsers;
+
+use App\Models\OlxAd;
+use App\Models\SellerProfile;
+use Illuminate\Support\Facades\Log;
+
+class OlxAdSaver
+{
+    private const DEALER_OLX_ADS_THRESHOLD = 100;
+
+    public function __construct(
+        private readonly SellerProfileUpdater $profileUpdater,
+    ) {}
+
+    public function save(array $listingData, ?array $detailsData): string
+    {
+        $fullData = array_merge($listingData, $detailsData ?? []);
+
+        if ($this->isDealer($fullData)) {
+            $this->profileUpdater->updateFromRawData($fullData);
+            Log::debug("Ad skipped — dealer seller_id={$fullData['seller_id']}");
+
+            return 'skipped_dealer';
+        }
+
+        $olxId = $fullData['olx_id'] ?? $this->generateId($listingData['url'] ?? '');
+
+        $ad = OlxAd::updateOrCreate(
+            ['olx_id' => $olxId],
+            [
+                'title' => $fullData['title'] ?? $listingData['title'] ?? '',
+                'price' => $fullData['price'] ?? $listingData['price'] ?? 0,
+                'currency' => 'UAH',
+                'description' => $fullData['description'] ?? '',
+                'url' => $fullData['url'] ?? $listingData['url'] ?? '',
+                'photos_count' => $fullData['photos_count'] ?? 0,
+                'category' => 'coins',
+                'seller_id' => $fullData['seller_id'] ?? null,
+                'seller_name' => $fullData['seller_name'] ?? null,
+                'seller_ads_count' => $fullData['seller_ads_count'] ?? 0,
+                'seller_rating' => $fullData['seller_rating'] ?? 0,
+                'raw_data' => $fullData,
+                'published_at' => $fullData['published_at'] ?? null,
+                'status' => 'active',
+                'first_seen_at' => $ad->first_seen_at ?? now(),
+                'last_updated_at' => now(),
+            ],
+        );
+
+        $result = $ad->wasRecentlyCreated ? 'created' : 'updated';
+        Log::debug("Ad {$olxId}: {$result}");
+
+        $this->profileUpdater->updateFromAd($ad);
+
+        return $result;
+    }
+
+    private function isDealer(array $data): bool
+    {
+        $sellerId = $data['seller_id'] ?? null;
+
+        // Нема seller_id — не можемо визначити, зберігаємо
+        if (! $sellerId) {
+            return false;
+        }
+
+        // Одразу видно з лістингу — більше порогу на OLX
+        if (($data['seller_ads_count'] ?? 0) > self::DEALER_OLX_ADS_THRESHOLD) {
+            return true;
+        }
+
+        // Перевіряємо профіль у нашій БД
+        return SellerProfile::where('seller_id', $sellerId)
+            ->where('is_dealer', true)
+            ->exists();
+    }
+
+    private function generateId(string $url): string
+    {
+        preg_match('/(\d+)\.html/', $url, $matches);
+
+        return $matches[1] ?? md5($url);
+    }
+}

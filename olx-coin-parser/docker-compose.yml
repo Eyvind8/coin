@@ -1,0 +1,105 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: olx-coin-app
+    restart: unless-stopped
+    volumes:
+      - .:/var/www/html
+    env_file:
+      - .env
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - olx-net
+
+  queue:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: olx-coin-queue
+    restart: unless-stopped
+    command: php artisan queue:work database --tries=2 --backoff=60,300
+    volumes:
+      - .:/var/www/html
+    env_file:
+      - .env
+    depends_on:
+      - app
+    networks:
+      - olx-net
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: olx-coin-scheduler
+    restart: unless-stopped
+    command: php artisan schedule:work
+    volumes:
+      - .:/var/www/html
+    env_file:
+      - .env
+    depends_on:
+      - app
+    networks:
+      - olx-net
+
+  mysql:
+    image: mysql:8.0
+    container_name: olx-coin-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: olx_coin_parser
+      MYSQL_USER: olx
+      MYSQL_PASSWORD: secret
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+    ports:
+      - "33061:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - olx-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: olx-coin-redis
+    restart: unless-stopped
+    ports:
+      - "63791:6379"
+    networks:
+      - olx-net
+
+  phpmyadmin:
+    image: phpmyadmin:latest
+    container_name: olx-coin-pma
+    restart: unless-stopped
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      PMA_USER: olx
+      PMA_PASSWORD: secret
+    ports:
+      - "38521:80"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - olx-net
+
+volumes:
+  mysql-data:
+
+networks:
+  olx-net:
+    driver: bridge
