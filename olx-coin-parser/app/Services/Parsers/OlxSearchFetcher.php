@@ -42,8 +42,14 @@ class OlxSearchFetcher
             try {
                 $this->randomDelay(2, 5);
 
-                $url = self::BASE_SEARCH_URL.rawurlencode($query).'/'
-                    .($page > 1 ? "?page={$page}" : '');
+                $params = [
+                    'currency' => 'UAH',
+                    'search[order]' => 'created_at:desc',
+                ];
+                if ($page > 1) {
+                    $params['page'] = $page;
+                }
+                $url = self::BASE_SEARCH_URL.rawurlencode($query).'/?'.http_build_query($params);
 
                 $response = Http::timeout(30)
                     ->withHeaders($this->randomHeaders('https://www.google.com/'))
