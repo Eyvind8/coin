@@ -14,7 +14,9 @@ class GeminiAiAnalyzer implements CoinAnalyzerInterface
     public function __construct(
         private readonly string $apiKey,
         private readonly string $model = 'gemini-flash-latest',
-    ) {}
+    )
+    {
+    }
 
     public function analyze(OlxAd $ad): array
     {
@@ -23,7 +25,7 @@ class GeminiAiAnalyzer implements CoinAnalyzerInterface
 
             $response = Http::timeout(120)
                 ->withOptions(['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]])
-                ->post(self::BASE_URL."/{$this->model}:generateContent?key={$this->apiKey}", [
+                ->post(self::BASE_URL . "/{$this->model}:generateContent?key={$this->apiKey}", [
                     'contents' => [
                         ['parts' => [['text' => $this->buildPrompt($ad)]]],
                     ],
@@ -34,19 +36,22 @@ class GeminiAiAnalyzer implements CoinAnalyzerInterface
                     ],
                 ]);
 
-            if (! $response->successful()) {
-                Log::error('Gemini API error: '.$response->body());
+            if (!$response->successful()) {
+                Log::error('Gemini API error: ' . $response->body());
 
                 return $this->defaultAnalysis();
             }
 
+            Log::info("Gemini status: " . $response->status());
+            Log::info("Gemini body: " . $response->body());
+
             $text = $response->json('candidates.0.content.parts.0.text') ?? '';
 
-            Log::debug('Gemini raw response (first 500 bytes): '.substr($text, 0, 500));
+            Log::debug('Gemini raw response (first 500 bytes): ' . substr($text, 0, 500));
 
             return $this->parseJsonResponse($text);
         } catch (\Throwable $e) {
-            Log::error('Gemini analysis error: '.$e->getMessage());
+            Log::error('Gemini analysis error: ' . $e->getMessage());
 
             return $this->defaultAnalysis();
         }
@@ -55,8 +60,8 @@ class GeminiAiAnalyzer implements CoinAnalyzerInterface
     private function buildPrompt(OlxAd $ad): string
     {
         $title = htmlspecialchars($ad->title, ENT_NOQUOTES);
-        $description = htmlspecialchars((string) $ad->description, ENT_NOQUOTES);
-        $sellerName = htmlspecialchars((string) $ad->seller_name, ENT_NOQUOTES);
+        $description = htmlspecialchars((string)$ad->description, ENT_NOQUOTES);
+        $sellerName = htmlspecialchars((string)$ad->seller_name, ENT_NOQUOTES);
 
         return <<<PROMPT
         Ты эксперт по древним и редким монетам. Проанализируй это объявление с украинского OLX.
@@ -119,7 +124,7 @@ class GeminiAiAnalyzer implements CoinAnalyzerInterface
         }
 
         // If that fails, try minification
-        Log::warning('Direct JSON decode failed, attempting minification. Error: '.json_last_error_msg());
+        Log::warning('Direct JSON decode failed, attempting minification. Error: ' . json_last_error_msg());
 
         $minified = '';
         $inString = false;
@@ -161,7 +166,7 @@ class GeminiAiAnalyzer implements CoinAnalyzerInterface
 
             if ($inString) {
                 $minified .= $char;
-            } elseif (! in_array($char, [' ', "\n", "\r", "\t"])) {
+            } elseif (!in_array($char, [' ', "\n", "\r", "\t"])) {
                 $minified .= $char;
             }
         }
@@ -170,12 +175,12 @@ class GeminiAiAnalyzer implements CoinAnalyzerInterface
             $minified .= $utf8Buffer;
         }
 
-        Log::debug('Gemini response minified: '.strlen($response).' -> '.strlen($minified).' bytes');
+        Log::debug('Gemini response minified: ' . strlen($response) . ' -> ' . strlen($minified) . ' bytes');
 
         $parsed = json_decode($minified, true);
 
-        if (! is_array($parsed)) {
-            Log::warning('Gemini JSON parse failed after minification. Error: '.json_last_error_msg().'. First 500 bytes: '.substr($minified, 0, 500));
+        if (!is_array($parsed)) {
+            Log::warning('Gemini JSON parse failed after minification. Error: ' . json_last_error_msg() . '. First 500 bytes: ' . substr($minified, 0, 500));
 
             return $this->defaultAnalysis();
         }
