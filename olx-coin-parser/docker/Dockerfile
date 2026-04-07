@@ -13,6 +13,10 @@ RUN apt-get update && apt-get install -y \
 
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
+RUN echo "memory_limit=512M" >> /usr/local/etc/php/php.ini-production && \
+    echo "memory_limit=512M" >> /usr/local/etc/php/php.ini-development && \
+    echo "memory_limit=512M" > /usr/local/etc/php/conf.d/memory.ini
+
 WORKDIR /var/www/html
 
 CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
