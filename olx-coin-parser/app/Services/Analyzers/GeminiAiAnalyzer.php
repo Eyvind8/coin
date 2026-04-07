@@ -13,7 +13,7 @@ class GeminiAiAnalyzer implements CoinAnalyzerInterface
 
     public function __construct(
         private readonly string $apiKey,
-        private readonly string $model = 'gemini-1.5-flash',
+        private readonly string $model = 'gemini-flash-latest',
     ) {}
 
     public function analyze(OlxAd $ad): array
@@ -21,16 +21,16 @@ class GeminiAiAnalyzer implements CoinAnalyzerInterface
         try {
             Log::info("Gemini analyzing ad: {$ad->id} - {$ad->title}");
 
-            $response = Http::timeout(60)
+            $response = Http::timeout(120)
                 ->withOptions(['curl' => [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]])
-                ->withHeaders(['x-goog-api-key' => $this->apiKey])
-                ->post(self::BASE_URL."/{$this->model}:generateContent", [
+                ->post(self::BASE_URL."/{$this->model}:generateContent?key={$this->apiKey}", [
                     'contents' => [
-                        ['role' => 'user', 'parts' => [['text' => $this->buildPrompt($ad)]]],
+                        ['parts' => [['text' => $this->buildPrompt($ad)]]],
                     ],
                     'generationConfig' => [
-                        'temperature' => 0.2,
-                        'maxOutputTokens' => 1024,
+                        'response_mime_type' => 'application/json',
+                        'temperature' => 0.1,
+                        'maxOutputTokens' => 800,
                     ],
                 ]);
 
@@ -42,7 +42,9 @@ class GeminiAiAnalyzer implements CoinAnalyzerInterface
 
             $text = $response->json('candidates.0.content.parts.0.text') ?? '';
 
-            return $this->parseResponse($text);
+            Log::debug('Gemini raw response (first 500 bytes): '.substr($text, 0, 500));
+
+            return $this->parseJsonResponse($text);
         } catch (\Throwable $e) {
             Log::error('Gemini analysis error: '.$e->getMessage());
 
@@ -99,19 +101,86 @@ class GeminiAiAnalyzer implements CoinAnalyzerInterface
         PROMPT;
     }
 
-    private function parseResponse(string $response): array
+    private function parseJsonResponse(string $response): array
     {
-        $clean = preg_replace('/^```(?:json)?\s*/m', '', $response);
-        $clean = preg_replace('/\s*```$/m', '', $clean);
-        $clean = trim($clean);
+        $trimmed = trim($response);
 
-        $parsed = json_decode($clean, true);
+        // Remove markdown code blocks if present
+        $cleaned = preg_replace('/^```(?:json)?\s*/m', '', $trimmed);
+        $cleaned = preg_replace('/\s*```$/m', '', $cleaned);
+        $cleaned = trim($cleaned);
+
+        // Try direct decode first (response_mime_type=json should be clean)
+        $parsed = json_decode($cleaned, true);
+
+        if (is_array($parsed)) {
+            Log::info('Gemini JSON parsed successfully');
+            return $parsed;
+        }
+
+        // If that fails, try minification
+        Log::warning('Direct JSON decode failed, attempting minification. Error: '.json_last_error_msg());
+
+        $minified = '';
+        $inString = false;
+        $escaped = false;
+        $utf8Buffer = '';
+
+        for ($i = 0; $i < strlen($cleaned); $i++) {
+            $char = $cleaned[$i];
+            $byte = ord($char);
+
+            // Handle UTF-8 multibyte sequences
+            if ($byte >= 0x80) {
+                $utf8Buffer .= $char;
+                continue;
+            }
+
+            if ($utf8Buffer) {
+                $minified .= $utf8Buffer;
+                $utf8Buffer = '';
+            }
+
+            if ($escaped) {
+                $minified .= $char;
+                $escaped = false;
+                continue;
+            }
+
+            if ($char === '\\') {
+                $minified .= $char;
+                $escaped = true;
+                continue;
+            }
+
+            if ($char === '"') {
+                $inString = !$inString;
+                $minified .= $char;
+                continue;
+            }
+
+            if ($inString) {
+                $minified .= $char;
+            } elseif (! in_array($char, [' ', "\n", "\r", "\t"])) {
+                $minified .= $char;
+            }
+        }
+
+        if ($utf8Buffer) {
+            $minified .= $utf8Buffer;
+        }
+
+        Log::debug('Gemini response minified: '.strlen($response).' -> '.strlen($minified).' bytes');
+
+        $parsed = json_decode($minified, true);
 
         if (! is_array($parsed)) {
-            Log::warning('Failed to parse Gemini response: '.$clean);
+            Log::warning('Gemini JSON parse failed after minification. Error: '.json_last_error_msg().'. First 500 bytes: '.substr($minified, 0, 500));
 
             return $this->defaultAnalysis();
         }
+
+        Log::info('Gemini JSON parsed successfully after minification');
 
         return $parsed;
     }
