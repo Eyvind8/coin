@@ -11,10 +11,9 @@ class ClaudeAiAnalyzer implements CoinAnalyzerInterface
 {
     private const API_URL = 'https://api.anthropic.com/v1/messages';
 
-    private const MODEL = 'claude-sonnet-4-6';
-
     public function __construct(
         private readonly string $apiKey,
+        private readonly string $model = 'claude-sonnet-4-6',
     ) {}
 
     public function analyze(OlxAd $ad): array
@@ -31,7 +30,7 @@ class ClaudeAiAnalyzer implements CoinAnalyzerInterface
                     'anthropic-version' => '2023-06-01',
                 ])
                 ->post(self::API_URL, [
-                    'model' => self::MODEL,
+                    'model' => $this->model,
                     'max_tokens' => 1024,
                     'messages' => [
                         ['role' => 'user', 'content' => $prompt],

@@ -25,7 +25,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(ExchangeRateInterface::class, FixedExchangeRate::class);
 
         $this->app->bind(CoinAnalyzerInterface::class, fn () => match (config('services.ai.provider')) {
-            'claude' => new ClaudeAiAnalyzer(apiKey: config('services.anthropic.api_key') ?? ''),
+            'claude' => new ClaudeAiAnalyzer(
+                apiKey: config('services.anthropic.api_key') ?? '',
+                model: config('services.anthropic.model') ?? 'claude-sonnet-4-6',
+            ),
             'gemini' => new GeminiAiAnalyzer(
                 apiKey: config('services.gemini.api_key') ?? '',
                 model: config('services.gemini.model') ?? 'gemini-1.5-flash',
