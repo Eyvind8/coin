@@ -10,10 +10,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class CoinAnalysis extends Model
 {
     use HasFactory;
+
     protected $table = 'coin_analyses';
 
     protected $fillable = [
-        'olx_ad_id', 'base_score', 'ai_analysis', 'price_comparison',
+        'olx_ad_id', 'base_score', 'score_breakdown', 'ai_analysis', 'price_comparison',
         'verdict', 'margin_percent', 'profit_uah', 'risk_score',
         'status', 'analyzed_at',
     ];
@@ -21,6 +22,7 @@ class CoinAnalysis extends Model
     protected function casts(): array
     {
         return [
+            'score_breakdown' => 'array',
             'ai_analysis' => 'array',
             'price_comparison' => 'array',
             'analyzed_at' => 'datetime',

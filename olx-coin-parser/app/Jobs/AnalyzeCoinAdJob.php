@@ -8,6 +8,7 @@ use App\Contracts\CoinScorerInterface;
 use App\Enums\Verdict;
 use App\Models\CoinAnalysis;
 use App\Models\OlxAd;
+use App\Services\Analyzers\CoinBaseScorer;
 use App\Services\Parsers\SellerProfileUpdater;
 use App\Services\PriceComparison\PriceComparisonEngine;
 use Illuminate\Bus\Queueable;
@@ -43,11 +44,21 @@ class AnalyzeCoinAdJob implements ShouldQueue
         try {
             Log::info("Analyzing ad: {$this->ad->id}");
 
-            $baseScore = $scorer->score($this->ad);
-            Log::info("Base score: {$baseScore}");
+            $scoreResult = $scorer->scoreDetailed($this->ad);
+            $baseScore = $scoreResult['total'];
+            Log::info("Base score: {$baseScore}", ['breakdown' => $scoreResult]);
 
-            if ($baseScore < 40) {
-                Log::info('Base score too low, skipping detailed analysis');
+            if ($baseScore < CoinBaseScorer::MIN_SCORE) {
+                Log::info('Base score too low, skipping detailed analysis', [
+                    'early_exit' => $scoreResult['early_exit'],
+                ]);
+
+                CoinAnalysis::create([
+                    'olx_ad_id' => $this->ad->id,
+                    'base_score' => $baseScore,
+                    'score_breakdown' => $scoreResult,
+                    'status' => 'skipped',
+                ]);
 
                 return;
             }
@@ -55,6 +66,7 @@ class AnalyzeCoinAdJob implements ShouldQueue
             $analysis = CoinAnalysis::create([
                 'olx_ad_id' => $this->ad->id,
                 'base_score' => $baseScore,
+                'score_breakdown' => $scoreResult,
                 'status' => 'analyzing',
             ]);
 

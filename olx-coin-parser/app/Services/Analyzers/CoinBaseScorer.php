@@ -8,6 +8,8 @@ use App\Models\SellerProfile;
 
 class CoinBaseScorer implements CoinScorerInterface
 {
+    public const MIN_SCORE = 40;
+
     private const FAKE_WORDS = [
         'копия', 'реплика', 'сувенир', 'подделка', 'фальш',
         'игрушка', 'украшение', 'пластик',
@@ -77,57 +79,111 @@ class CoinBaseScorer implements CoinScorerInterface
 
     public function score(OlxAd $ad): int
     {
-        $score = 0;
+        return $this->scoreDetailed($ad)['total'];
+    }
+
+    public function scoreDetailed(OlxAd $ad): array
+    {
+        $breakdown = [
+            'total' => 0,
+            'early_exit' => null,
+            'components' => [
+                'price' => 0,
+                'description' => 0,
+                'keywords' => 0,
+                'photos' => 0,
+                'seller' => 0,
+                'age' => 0,
+            ],
+            'matched_keywords' => [
+                'fake' => [],
+                'expert' => [],
+                'catalog' => [],
+                'relist' => [],
+                'value' => [],
+                'rare_era' => [],
+                'quantity' => [],
+                'unsure' => [],
+                'urgency' => [],
+                'bargain' => [],
+            ],
+        ];
+
         $text = mb_strtolower($ad->title.' '.$ad->description);
 
-        // Вже аналізувалось раніше — не витрачаємо токени повторно
         if ($ad->analyses()->where('status', 'completed')->exists()) {
-            return 0;
+            $breakdown['early_exit'] = 'already_analyzed';
+
+            return $breakdown;
         }
 
-        // Те саме оголошення перевиставлене з новим olx_id
         if ($this->isRepost($ad)) {
-            return 0;
+            $breakdown['early_exit'] = 'repost';
+
+            return $breakdown;
         }
 
-        // Миттєвий 0 — явний брак
-        if ($this->containsAny($text, self::FAKE_WORDS)) {
-            return 0;
+        $fakeMatches = $this->findMatches($text, self::FAKE_WORDS);
+        if (! empty($fakeMatches)) {
+            $breakdown['early_exit'] = 'fake_word';
+            $breakdown['matched_keywords']['fake'] = $fakeMatches;
+
+            return $breakdown;
         }
 
         if ($ad->photos_count === 0) {
-            return 0;
+            $breakdown['early_exit'] = 'no_photos';
+
+            return $breakdown;
         }
 
         if ($ad->price > 50000) {
-            return 0;
+            $breakdown['early_exit'] = 'price_too_high';
+
+            return $breakdown;
         }
 
         if ($ad->published_at && $ad->published_at->diffInDays(now()) > 60) {
-            return 0;
+            $breakdown['early_exit'] = 'too_old';
+
+            return $breakdown;
         }
 
-        // Миттєвий 0 — продавець знає ціну
-        if ($this->containsAny($text, self::EXPERT_WORDS)) {
-            return 0;
+        $expertMatches = $this->findMatches($text, self::EXPERT_WORDS);
+        if (! empty($expertMatches)) {
+            $breakdown['early_exit'] = 'expert_word';
+            $breakdown['matched_keywords']['expert'] = $expertMatches;
+
+            return $breakdown;
         }
 
-        if ($this->containsAny($text, self::CATALOG_WORDS)) {
-            return 0;
+        $catalogMatches = $this->findMatches($text, self::CATALOG_WORDS);
+        if (! empty($catalogMatches)) {
+            $breakdown['early_exit'] = 'catalog_word';
+            $breakdown['matched_keywords']['catalog'] = $catalogMatches;
+
+            return $breakdown;
         }
 
-        if ($this->containsAny($text, self::RELIST_WORDS)) {
-            return 0;
+        $relistMatches = $this->findMatches($text, self::RELIST_WORDS);
+        if (! empty($relistMatches)) {
+            $breakdown['early_exit'] = 'relist_word';
+            $breakdown['matched_keywords']['relist'] = $relistMatches;
+
+            return $breakdown;
         }
 
-        $score += $this->scoreByPrice($ad->price);
-        $score += $this->scoreByDescription($ad->description);
-        $score += $this->scoreByKeywords($text);
-        $score += $this->scoreByPhotos($ad->photos_count);
-        $score += $this->scoreBySeller($ad);
-        $score += $this->scoreByAge($ad);
+        $breakdown['components']['price'] = $this->scoreByPrice($ad->price);
+        $breakdown['components']['description'] = $this->scoreByDescription($ad->description);
+        $breakdown['components']['keywords'] = $this->scoreByKeywordsDetailed($text, $breakdown['matched_keywords']);
+        $breakdown['components']['photos'] = $this->scoreByPhotos($ad->photos_count);
+        $breakdown['components']['seller'] = $this->scoreBySeller($ad);
+        $breakdown['components']['age'] = $this->scoreByAge($ad);
 
-        return min(max($score, 0), 100);
+        $total = (int) array_sum($breakdown['components']);
+        $breakdown['total'] = min(max($total, 0), 100);
+
+        return $breakdown;
     }
 
     private function scoreByPrice(int $price): int
@@ -153,31 +209,37 @@ class CoinBaseScorer implements CoinScorerInterface
         };
     }
 
-    private function scoreByKeywords(string $text): int
+    private function scoreByKeywordsDetailed(string $text, array &$matched): int
     {
         $score = 0;
 
-        if ($this->containsAny($text, self::QUANTITY_WORDS)) {
+        $matched['quantity'] = $this->findMatches($text, self::QUANTITY_WORDS);
+        if (! empty($matched['quantity'])) {
             $score += 20;
         }
 
-        if ($this->containsAny($text, self::UNSURE_WORDS)) {
+        $matched['unsure'] = $this->findMatches($text, self::UNSURE_WORDS);
+        if (! empty($matched['unsure'])) {
             $score += 15;
         }
 
-        if ($this->containsAny($text, self::URGENCY_WORDS)) {
+        $matched['urgency'] = $this->findMatches($text, self::URGENCY_WORDS);
+        if (! empty($matched['urgency'])) {
             $score += 15;
         }
 
-        if ($this->countMatches($text, self::VALUE_WORDS) >= 1) {
+        $matched['value'] = $this->findMatches($text, self::VALUE_WORDS);
+        if (! empty($matched['value'])) {
             $score += 20;
         }
 
-        if ($this->containsAny($text, self::RARE_ERA_WORDS)) {
+        $matched['rare_era'] = $this->findMatches($text, self::RARE_ERA_WORDS);
+        if (! empty($matched['rare_era'])) {
             $score += 15;
         }
 
-        if ($this->containsAny($text, self::BARGAIN_WORDS)) {
+        $matched['bargain'] = $this->findMatches($text, self::BARGAIN_WORDS);
+        if (! empty($matched['bargain'])) {
             $score -= 15;
         }
 
@@ -265,27 +327,15 @@ class CoinBaseScorer implements CoinScorerInterface
             ->exists();
     }
 
-    private function containsAny(string $text, array $words): bool
+    private function findMatches(string $text, array $words): array
     {
+        $matches = [];
         foreach ($words as $word) {
             if (mb_strpos($text, $word) !== false) {
-                return true;
+                $matches[] = $word;
             }
         }
 
-        return false;
-    }
-
-    private function countMatches(string $text, array $words): int
-    {
-        $count = 0;
-
-        foreach ($words as $word) {
-            if (mb_strpos($text, $word) !== false) {
-                $count++;
-            }
-        }
-
-        return $count;
+        return $matches;
     }
 }
