@@ -44,7 +44,7 @@ class ClaudeAnalyzerIntegrationTest extends TestCase
 
         $start = microtime(true);
         $result = $analyzer->analyze($ad);
-        $elapsed = round(microtime(true) - $start, 2);
+        $elapsed = round(microtime(true) - $start, 2, PHP_ROUND_HALF_UP);
 
         $isDefault = isset($result['warnings'])
             && in_array('Failed to analyze with AI', $result['warnings'], true);
