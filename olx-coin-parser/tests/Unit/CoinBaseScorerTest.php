@@ -111,6 +111,24 @@ class CoinBaseScorerTest extends TestCase
         $this->assertSame(0, $this->scorer->score($ad));
     }
 
+    public function test_returns_zero_for_ukrainian_fake_keyword_in_title(): void
+    {
+        $ad = OlxAd::factory()->create(['title' => 'Сувенірна монета', 'description' => 'test']);
+        $this->assertSame(0, $this->scorer->score($ad));
+    }
+
+    public function test_returns_zero_for_ukrainian_fake_keyword_in_description(): void
+    {
+        $ad = OlxAd::factory()->create(['title' => 'Монета', 'description' => 'Це копія старовинної монети.']);
+        $this->assertSame(0, $this->scorer->score($ad));
+    }
+
+    public function test_returns_zero_for_ukrainian_pidrobka_keyword(): void
+    {
+        $ad = OlxAd::factory()->create(['title' => 'Монета підробка', 'description' => 'test']);
+        $this->assertSame(0, $this->scorer->score($ad));
+    }
+
     public function test_returns_zero_for_expert_keyword(): void
     {
         $ad = OlxAd::factory()->withExpertKeyword()->create();
@@ -263,6 +281,22 @@ class CoinBaseScorerTest extends TestCase
         $this->assertGreaterThan($this->scorer->score($adWithout), $this->scorer->score($adWithKeyword));
     }
 
+    public function test_ukrainian_quantity_word_adds_points(): void
+    {
+        $adWithKeyword = OlxAd::factory()->create(['title' => 'item', 'description' => 'Продам набір монет.']);
+        $adWithout = OlxAd::factory()->create(['title' => 'item', 'description' => 'Продам.']);
+
+        $this->assertGreaterThan($this->scorer->score($adWithout), $this->scorer->score($adWithKeyword));
+    }
+
+    public function test_ukrainian_collection_word_adds_points(): void
+    {
+        $adWithKeyword = OlxAd::factory()->create(['title' => 'item', 'description' => 'Велика колекція монет.']);
+        $adWithout = OlxAd::factory()->create(['title' => 'item', 'description' => 'Продам.']);
+
+        $this->assertGreaterThan($this->scorer->score($adWithout), $this->scorer->score($adWithKeyword));
+    }
+
     public function test_unsure_word_adds_points(): void
     {
         $adWithKeyword = OlxAd::factory()->create(['description' => 'Не разбираюсь в монетах, наследство.']);
@@ -271,10 +305,34 @@ class CoinBaseScorerTest extends TestCase
         $this->assertGreaterThan($this->scorer->score($adWithout), $this->scorer->score($adWithKeyword));
     }
 
+    public function test_ukrainian_unsure_word_adds_points(): void
+    {
+        $adWithKeyword = OlxAd::factory()->create(['title' => 'item', 'description' => 'Не розбираюсь у монетах.']);
+        $adWithout = OlxAd::factory()->create(['title' => 'item', 'description' => 'test']);
+
+        $this->assertGreaterThan($this->scorer->score($adWithout), $this->scorer->score($adWithKeyword));
+    }
+
+    public function test_ukrainian_spadshchyna_adds_points(): void
+    {
+        $adWithKeyword = OlxAd::factory()->create(['title' => 'item', 'description' => 'Монети зі спадщини.']);
+        $adWithout = OlxAd::factory()->create(['title' => 'item', 'description' => 'test']);
+
+        $this->assertGreaterThan($this->scorer->score($adWithout), $this->scorer->score($adWithKeyword));
+    }
+
     public function test_urgency_word_adds_points(): void
     {
         $adUrgent = OlxAd::factory()->create(['description' => 'Срочно продам монету!']);
         $adNormal = OlxAd::factory()->create(['description' => 'Монета в хорошем состоянии.']);
+
+        $this->assertGreaterThan($this->scorer->score($adNormal), $this->scorer->score($adUrgent));
+    }
+
+    public function test_ukrainian_urgency_word_adds_points(): void
+    {
+        $adUrgent = OlxAd::factory()->create(['title' => 'item', 'description' => 'Терміново продам монету!']);
+        $adNormal = OlxAd::factory()->create(['title' => 'item', 'description' => 'test']);
 
         $this->assertGreaterThan($this->scorer->score($adNormal), $this->scorer->score($adUrgent));
     }
@@ -288,10 +346,52 @@ class CoinBaseScorerTest extends TestCase
         $this->assertGreaterThan($this->scorer->score($adWithout), $this->scorer->score($adWithValue));
     }
 
+    public function test_ukrainian_sribna_value_word_adds_points(): void
+    {
+        $adWithValue = OlxAd::factory()->create(['title' => 'item for sale', 'description' => 'Срібна монета.']);
+        $adWithout = OlxAd::factory()->create(['title' => 'item for sale', 'description' => 'something here.']);
+
+        $this->assertGreaterThan($this->scorer->score($adWithout), $this->scorer->score($adWithValue));
+    }
+
+    public function test_ukrainian_srsr_value_word_adds_points(): void
+    {
+        // 'СРСР' (Ukrainian) vs 'СССР' (Russian) — different strings, must both match
+        $adWithValue = OlxAd::factory()->create(['title' => 'Монети СРСР', 'description' => 'test']);
+        $adWithout = OlxAd::factory()->create(['title' => 'item for sale', 'description' => 'something here.']);
+
+        $this->assertGreaterThan($this->scorer->score($adWithout), $this->scorer->score($adWithValue));
+    }
+
+    public function test_ukrainian_monety_plural_adds_points(): void
+    {
+        $adWithValue = OlxAd::factory()->create(['title' => 'item for sale', 'description' => 'Монети радянські.']);
+        $adWithout = OlxAd::factory()->create(['title' => 'item for sale', 'description' => 'something here.']);
+
+        $this->assertGreaterThan($this->scorer->score($adWithout), $this->scorer->score($adWithValue));
+    }
+
     public function test_rare_era_word_adds_points(): void
     {
         // Use neutral title without rare-era words
         $adRare = OlxAd::factory()->create(['title' => 'item for sale', 'description' => 'монета 1850 года.']);
+        $adNormal = OlxAd::factory()->create(['title' => 'item for sale', 'description' => 'something here.']);
+
+        $this->assertGreaterThan($this->scorer->score($adNormal), $this->scorer->score($adRare));
+    }
+
+    public function test_ukrainian_rubli_plural_adds_points(): void
+    {
+        // 'рублі' and 'рублів' are Ukrainian plurals — 'рубль' substring does NOT match them
+        $adRare = OlxAd::factory()->create(['title' => 'item for sale', 'description' => 'Ювілейні рублі СРСР.']);
+        $adNormal = OlxAd::factory()->create(['title' => 'item for sale', 'description' => 'something here.']);
+
+        $this->assertGreaterThan($this->scorer->score($adNormal), $this->scorer->score($adRare));
+    }
+
+    public function test_ukrainian_rubliv_genitive_adds_points(): void
+    {
+        $adRare = OlxAd::factory()->create(['title' => 'item for sale', 'description' => 'Набір рублів.']);
         $adNormal = OlxAd::factory()->create(['title' => 'item for sale', 'description' => 'something here.']);
 
         $this->assertGreaterThan($this->scorer->score($adNormal), $this->scorer->score($adRare));
