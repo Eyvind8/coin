@@ -10,6 +10,8 @@ class CoinBaseScorer implements CoinScorerInterface
 {
     public const MIN_SCORE = 40;
 
+    public const MAX_AD_AGE_DAYS = 14;
+
     private const FAKE_WORDS = [
         'копия', 'реплика', 'сувенир', 'подделка', 'фальш',
         'игрушка', 'украшение', 'пластик',
@@ -143,7 +145,7 @@ class CoinBaseScorer implements CoinScorerInterface
             return $breakdown;
         }
 
-        if ($ad->published_at && $ad->published_at->diffInDays(now()) > 60) {
+        if ($ad->published_at && $ad->published_at->diffInDays(now()) > self::MAX_AD_AGE_DAYS) {
             $breakdown['early_exit'] = 'too_old';
 
             return $breakdown;

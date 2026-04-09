@@ -4,6 +4,8 @@ namespace App\Services\Parsers;
 
 use App\Models\OlxAd;
 use App\Models\SellerProfile;
+use App\Services\Analyzers\CoinBaseScorer;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 
 class OlxAdSaver
@@ -12,11 +14,27 @@ class OlxAdSaver
 
     public function __construct(
         private readonly SellerProfileUpdater $profileUpdater,
+        private readonly NumismaticFilter $numismaticFilter,
     ) {}
 
     public function save(array $listingData, ?array $detailsData): string
     {
         $fullData = array_merge($listingData, $detailsData ?? []);
+
+        if (! $this->numismaticFilter->isNumismatic($fullData['title'] ?? '', $fullData['description'] ?? '')) {
+            Log::debug('Ad skipped — not numismatic: '.($fullData['title'] ?? ''));
+
+            return 'skipped_not_numismatic';
+        }
+
+        if (isset($fullData['published_at'])) {
+            $publishedAt = Carbon::parse($fullData['published_at']);
+            if ($publishedAt->diffInDays(now()) > CoinBaseScorer::MAX_AD_AGE_DAYS) {
+                Log::debug('Ad skipped — too old: '.($fullData['title'] ?? '').' ('.$publishedAt->toDateString().')');
+
+                return 'skipped_too_old';
+            }
+        }
 
         if ($this->isDealer($fullData)) {
             $this->profileUpdater->updateFromRawData($fullData);

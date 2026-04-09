@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Jobs\AnalyzeCoinAdJob;
 use App\Models\OlxAd;
+use App\Services\Parsers\NumismaticFilter;
 use App\Services\Parsers\OlxAdSaver;
 use App\Services\Parsers\OlxDetailsFetcher;
 use App\Services\Parsers\OlxHtmlParser;
@@ -12,7 +13,7 @@ use Illuminate\Console\Command;
 
 class ParseOlxCoinsCommand extends Command
 {
-    protected $signature = 'olx:parse {--query=монеты} {--limit=50} {--analyze : Dispatch analysis jobs after parsing}';
+    protected $signature = 'olx:parse {--query=монеты} {--limit=50} {--category : Scrape collectibles category instead of keyword search} {--analyze : Dispatch analysis jobs after parsing}';
 
     protected $description = 'Parse coin listings from OLX';
 
@@ -21,19 +22,25 @@ class ParseOlxCoinsCommand extends Command
         private readonly OlxHtmlParser $htmlParser,
         private readonly OlxDetailsFetcher $detailsFetcher,
         private readonly OlxAdSaver $adSaver,
+        private readonly NumismaticFilter $numismaticFilter,
     ) {
         parent::__construct();
     }
 
     public function handle(): int
     {
-        $query = $this->option('query');
         $limit = (int) $this->option('limit');
         $shouldAnalyze = $this->option('analyze');
+        $useCategory = $this->option('category');
 
-        $this->info("🔍 Пошук на OLX: \"{$query}\" (ліміт: {$limit})");
-
-        $htmlPages = $this->searchFetcher->fetchListings($query, $limit);
+        if ($useCategory) {
+            $this->info('🔍 Скрейпінг категорії OLX: колекціонування (ліміт: '.$limit.')');
+            $htmlPages = $this->searchFetcher->fetchCategory(OlxSearchFetcher::BASE_COLLECTIBLES_URL, $limit);
+        } else {
+            $query = $this->option('query');
+            $this->info("🔍 Пошук на OLX: \"{$query}\" (ліміт: {$limit})");
+            $htmlPages = $this->searchFetcher->fetchListings($query, $limit);
+        }
 
         if (empty($htmlPages)) {
             $this->warn('❌ OLX не повернув результатів');
@@ -46,8 +53,16 @@ class ParseOlxCoinsCommand extends Command
             $listings = array_merge($listings, $this->htmlParser->parseSearchResults($html));
         }
 
+        if ($useCategory) {
+            $total = count($listings);
+            $listings = $this->numismaticFilter->filterListings($listings);
+            $filtered = $total - count($listings);
+            $this->info("📋 Знайдено оголошень: {$total} (відфільтровано не-нумізматики: {$filtered})");
+        } else {
+            $this->info('📋 Знайдено оголошень: '.count($listings));
+        }
+
         $listings = array_slice($listings, 0, $limit);
-        $this->info('📋 Знайдено оголошень: '.count($listings));
 
         $created = 0;
         $updated = 0;
@@ -73,6 +88,8 @@ class ParseOlxCoinsCommand extends Command
                     'created' => '✅ збережено',
                     'updated' => '🔄 оновлено',
                     'skipped_dealer' => '⏭  пропущено (дилер)',
+                    'skipped_not_numismatic' => '⏭  пропущено (не нумізматика)',
+                    'skipped_too_old' => '⏭  пропущено (старе оголошення)',
                     default => "— {$result}",
                 };
 

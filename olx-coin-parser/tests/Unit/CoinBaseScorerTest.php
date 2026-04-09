@@ -159,9 +159,9 @@ class CoinBaseScorerTest extends TestCase
         $this->assertSame(0, $this->scorer->score($ad));
     }
 
-    public function test_returns_zero_when_ad_older_than_60_days(): void
+    public function test_returns_zero_when_ad_older_than_14_days(): void
     {
-        $ad = OlxAd::factory()->oldAd(65)->create();
+        $ad = OlxAd::factory()->oldAd(15)->create();
         $this->assertSame(0, $this->scorer->score($ad));
     }
 
@@ -453,23 +453,6 @@ class CoinBaseScorerTest extends TestCase
         $this->assertGreaterThan($this->scorer->score($old14), $this->scorer->score($fresh));
     }
 
-    public function test_ad_older_than_14_days_penalizes_15_points(): void
-    {
-        $fresh = OlxAd::factory()->recentAd(3)->create(['description' => 'test']);
-        $old = OlxAd::factory()->recentAd(20)->create(['description' => 'test']);
-
-        $diff = $this->scorer->score($fresh) - $this->scorer->score($old);
-        $this->assertSame(15, $diff);
-    }
-
-    public function test_ad_older_than_30_days_penalizes_30_points(): void
-    {
-        $fresh = OlxAd::factory()->recentAd(3)->create(['description' => 'test']);
-        $old = OlxAd::factory()->recentAd(35)->create(['description' => 'test']);
-
-        $diff = $this->scorer->score($fresh) - $this->scorer->score($old);
-        $this->assertSame(30, $diff);
-    }
 
     public function test_null_published_at_returns_no_age_penalty(): void
     {

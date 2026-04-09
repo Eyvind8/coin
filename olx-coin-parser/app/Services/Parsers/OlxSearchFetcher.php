@@ -9,6 +9,8 @@ class OlxSearchFetcher
 {
     private const BASE_SEARCH_URL = 'https://www.olx.ua/uk/q-';
 
+    public const BASE_COLLECTIBLES_URL = 'https://www.olx.ua/uk/hobbi-otdyh-i-sport/antikvariat-kollektsii/kollektsionirovanie/';
+
     private const MAX_ATTEMPTS = 3;
 
     private const PER_PAGE = 40;
@@ -49,7 +51,7 @@ class OlxSearchFetcher
                 if ($page > 1) {
                     $params['page'] = $page;
                 }
-                $url = self::BASE_SEARCH_URL.rawurlencode($query).'/?'.http_build_query($params);
+                $url = self::BASE_SEARCH_URL.rawurlencode($query).'/?'.str_replace('%3A', ':', http_build_query($params));
 
                 $response = Http::timeout(30)
                     ->withHeaders($this->randomHeaders('https://www.google.com/'))
@@ -65,6 +67,48 @@ class OlxSearchFetcher
                 }
             } catch (\Exception $e) {
                 Log::warning("Fetch error on page {$page}: ".$e->getMessage());
+                $attempts++;
+                $this->randomDelay(5, 10);
+            }
+        }
+
+        return $listings;
+    }
+
+    public function fetchCategory(string $categoryUrl, int $limit): array
+    {
+        $listings = [];
+        $page = 1;
+        $attempts = 0;
+        $baseUrl = strtok($categoryUrl, '?');
+
+        while (count($listings) < $limit && $page <= 2 && $attempts < self::MAX_ATTEMPTS) {
+            try {
+                $this->randomDelay(2, 5);
+
+                $params = [
+                    'currency' => 'UAH',
+                    'search[order]' => 'created_at:desc',
+                ];
+                if ($page > 1) {
+                    $params['page'] = $page;
+                }
+                $url = rtrim($baseUrl, '/').'/?'.str_replace('%3A', ':', http_build_query($params));
+
+                $response = Http::timeout(30)
+                    ->withHeaders($this->randomHeaders('https://www.google.com/'))
+                    ->get($url);
+
+                if ($response->successful()) {
+                    $listings = array_merge($listings, $response->body() ? [$response->body()] : []);
+                    $page++;
+                } else {
+                    Log::warning("OLX category returned {$response->status()}, retrying...");
+                    $attempts++;
+                    $this->randomDelay(5, 10);
+                }
+            } catch (\Exception $e) {
+                Log::warning("Category fetch error on page {$page}: ".$e->getMessage());
                 $attempts++;
                 $this->randomDelay(5, 10);
             }

@@ -5,8 +5,8 @@ use App\Models\OlxAd;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
-Schedule::command('olx:parse --query=монеты --limit=30 --analyze')
-    ->everyTenMinutes()
+Schedule::command('olx:parse --category --limit=40 --analyze')
+    ->hourly()
     ->withoutOverlapping()
     ->onFailure(fn () => \Log::error('Parse command failed'))
     ->onSuccess(fn () => \Log::info('Parse completed successfully'));
