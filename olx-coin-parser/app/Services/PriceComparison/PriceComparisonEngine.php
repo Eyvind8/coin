@@ -39,13 +39,19 @@ class PriceComparisonEngine
                 ];
             }
 
+            $aiPriceUsd = (float) ($aiData['estimated_western_price_usd'] ?? 0);
             $query = $aiData['search_query_ebay'] ?? $ad->title;
-            $allPricesUsd = $this->collectPrices($query, $analysis->id);
+            $numistaPrices = $this->collectPrices($query, $analysis->id);
+            $allPricesUsd = $numistaPrices;
+
+            if ($aiPriceUsd > 0) {
+                $allPricesUsd[] = $aiPriceUsd;
+            }
 
             if (empty($allPricesUsd)) {
                 return [
                     'verdict' => Verdict::Unknown->value,
-                    'reason' => 'No prices found on international markets',
+                    'reason' => 'No price data: neither AI nor Numista returned a price',
                     'margin_percent' => 0,
                     'sources_count' => 0,
                 ];
@@ -55,12 +61,17 @@ class PriceComparisonEngine
             $median = $this->calculateMedian($allPricesUsd);
             $medianUah = $this->exchangeRate->convert($median, 'USD', 'UAH');
 
+            $numistaMedianUsd = $this->numistaMedian($numistaPrices);
+
             $margin = $ad->price > 0
                 ? (($medianUah - $ad->price) / $medianUah) * 100
                 : 0;
 
             $riskScore = $this->calculateRiskScore($ad, $aiData, $margin);
+            $sellerProfessionalismScore = $this->calculateSellerProfessionalism($ad);
             $verdict = $this->getVerdict($margin, $riskScore);
+
+            $isFreshDeal = $ad->age_hours < 6 && ($margin < -5 || $riskScore < 50);
 
             return [
                 'verdict' => $verdict,
@@ -70,7 +81,17 @@ class PriceComparisonEngine
                 'profit_uah' => round($medianUah - $ad->price, 2),
                 'margin_percent' => round($margin, 2),
                 'risk_score' => $riskScore,
+                'seller_professionalism_score' => $sellerProfessionalismScore,
                 'sources_count' => count($allPricesUsd),
+                'ai_price_usd' => $aiPriceUsd > 0 ? $aiPriceUsd : null,
+                'numista_sources_count' => count($numistaPrices),
+                'price_source' => $this->determinePriceSource($numistaPrices, $aiPriceUsd),
+                'prices' => [
+                    'seller' => ['amount' => $ad->price, 'currency' => 'UAH'],
+                    'ai_estimate' => $aiPriceUsd > 0 ? ['amount' => $aiPriceUsd, 'currency' => 'USD'] : null,
+                    'numista' => $numistaMedianUsd !== null ? ['amount' => $numistaMedianUsd, 'currency' => 'USD'] : null,
+                ],
+                'is_fresh_deal' => $isFreshDeal,
                 'ai_data' => $aiData,
             ];
         } catch (\Exception $e) {
@@ -127,6 +148,36 @@ class PriceComparisonEngine
             : $prices[$middle];
     }
 
+    private function calculateSellerProfessionalism(OlxAd $ad): int
+    {
+        $score = 50; // Base score
+
+        // Few ads = amateur, likely pricing error
+        if ($ad->seller_ads_count < 3) {
+            $score += 25;
+        } elseif ($ad->seller_ads_count < 5) {
+            $score += 15;
+        }
+
+        // Many ads = dealer, prices carefully set
+        if ($ad->seller_ads_count > 50) {
+            $score -= 20;
+        } elseif ($ad->seller_ads_count > 20) {
+            $score -= 15;
+        } elseif ($ad->seller_ads_count > 10) {
+            $score -= 10;
+        }
+
+        // Rating impact
+        if ($ad->seller_rating < 4.0) {
+            $score += 15;
+        } elseif ($ad->seller_rating > 4.8) {
+            $score -= 10;
+        }
+
+        return min(max($score, 0), 100);
+    }
+
     private function calculateRiskScore(OlxAd $ad, array $ai, float $margin): int
     {
         $risk = 0;
@@ -159,11 +210,34 @@ class PriceComparisonEngine
         return min($risk, 100);
     }
 
+    private function numistaMedian(array $prices): ?float
+    {
+        if (empty($prices)) {
+            return null;
+        }
+
+        sort($prices);
+
+        return round($this->calculateMedian($prices), 2);
+    }
+
+    private function determinePriceSource(array $numistaPrices, float $aiPrice): string
+    {
+        $hasNumista = ! empty($numistaPrices);
+        $hasAi = $aiPrice > 0;
+
+        return match (true) {
+            $hasNumista && $hasAi => 'combined',
+            $hasNumista => 'numista_only',
+            default => 'ai_only',
+        };
+    }
+
     private function getVerdict(float $margin, int $risk): string
     {
         return match (true) {
             $margin < 50 || $risk > 70 => Verdict::Skip->value,
-            $margin > 400 && $risk < 40 => Verdict::Gold->value,
+            $margin > 400 && $risk < 40 => Verdict::Platinum->value,
             $margin > 200 && $risk < 60 => Verdict::Good->value,
             $margin > 100 => Verdict::Ok->value,
             default => Verdict::Pass->value,

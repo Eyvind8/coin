@@ -14,9 +14,9 @@ class CoinAnalysis extends Model
     protected $table = 'coin_analyses';
 
     protected $fillable = [
-        'olx_ad_id', 'base_score', 'score_breakdown', 'ai_analysis', 'price_comparison',
+        'olx_ad_id', 'base_score', 'score_breakdown', 'ai_analysis', 'price_comparison', 'prices',
         'verdict', 'margin_percent', 'profit_uah', 'risk_score',
-        'status', 'analyzed_at',
+        'status', 'is_fresh_deal', 'analyzed_at',
     ];
 
     protected function casts(): array
@@ -25,6 +25,8 @@ class CoinAnalysis extends Model
             'score_breakdown' => 'array',
             'ai_analysis' => 'array',
             'price_comparison' => 'array',
+            'prices' => 'array',
+            'is_fresh_deal' => 'boolean',
             'analyzed_at' => 'datetime',
             'margin_percent' => 'decimal:2',
         ];

@@ -96,6 +96,8 @@ class CoinBaseScorer implements CoinScorerInterface
                 'photos' => 0,
                 'seller' => 0,
                 'age' => 0,
+                'urgency_flags' => 0,
+                'seller_professionalism' => 0,
             ],
             'matched_keywords' => [
                 'fake' => [],
@@ -181,6 +183,8 @@ class CoinBaseScorer implements CoinScorerInterface
         $breakdown['components']['photos'] = $this->scoreByPhotos($ad->photos_count);
         $breakdown['components']['seller'] = $this->scoreBySeller($ad);
         $breakdown['components']['age'] = $this->scoreByAge($ad);
+        $breakdown['components']['urgency_flags'] = $this->scoreByUrgencyFlags($ad->urgency_flags);
+        $breakdown['components']['seller_professionalism'] = $this->scoreSellerProfessionalism($ad);
 
         $total = (int) array_sum($breakdown['components']);
         $breakdown['total'] = min(max($total, 0), 100);
@@ -327,6 +331,75 @@ class CoinBaseScorer implements CoinScorerInterface
             ->where('title', $ad->title)
             ->whereHas('analyses', fn ($q) => $q->where('status', 'completed'))
             ->exists();
+    }
+
+    private function scoreSellerProfessionalism(OlxAd $ad): int
+    {
+        $score = 0;
+
+        // Мало объявлений = вероятная ошибка в цене
+        if ($ad->seller_ads_count < 3) {
+            $score += 20;
+        } elseif ($ad->seller_ads_count < 5) {
+            $score += 10;
+        }
+
+        // Много объявлений = магазин, цена завышена
+        if ($ad->seller_ads_count > 50) {
+            $score -= 15;
+        } elseif ($ad->seller_ads_count > 20) {
+            $score -= 10;
+        } elseif ($ad->seller_ads_count > 10) {
+            $score -= 5;
+        }
+
+        // Низкий рейтинг = менее внимательны к цене
+        if ($ad->seller_rating < 4.5) {
+            $score += 10;
+        }
+
+        // Высокий рейтинг = знают цены
+        if ($ad->seller_rating > 4.9) {
+            $score -= 5;
+        }
+
+        return $score;
+    }
+
+    private function scoreByUrgencyFlags(?array $flags): int
+    {
+        if (empty($flags)) {
+            return 0;
+        }
+
+        $score = 0;
+
+        // Срочность = возможность ошибки в цене
+        if (in_array('urgency', $flags) || in_array('urgent_today', $flags) || in_array('urgent_soon', $flags)) {
+            $score += 15;
+        }
+
+        // Переезд = высокая вероятность низкой цены
+        if (in_array('relocation', $flags)) {
+            $score += 15;
+        }
+
+        // Закрытие коллекции = хочет быстро избавиться
+        if (in_array('collection_closing', $flags)) {
+            $score += 10;
+        }
+
+        // Торгуется = знает про цену
+        if (in_array('negotiable', $flags)) {
+            $score -= 5;
+        }
+
+        // Позитивные сигналы: по металлу, по курсу
+        if (in_array('at_melt', $flags) || in_array('at_rate', $flags)) {
+            $score -= 10;
+        }
+
+        return $score;
     }
 
     private function findMatches(string $text, array $words): array

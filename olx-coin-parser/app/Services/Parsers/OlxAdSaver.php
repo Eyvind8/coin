@@ -60,6 +60,7 @@ class OlxAdSaver
                 'seller_ads_count' => $fullData['seller_ads_count'] ?? 0,
                 'seller_rating' => $fullData['seller_rating'] ?? 0,
                 'raw_data' => $fullData,
+                'urgency_flags' => $this->detectUrgencyFlags($fullData['title'] ?? '', $fullData['description'] ?? ''),
                 'published_at' => $fullData['published_at'] ?? null,
                 'status' => 'active',
                 'first_seen_at' => $ad->first_seen_at ?? now(),
@@ -100,5 +101,35 @@ class OlxAdSaver
         preg_match('/(\d+)\.html/', $url, $matches);
 
         return $matches[1] ?? md5($url);
+    }
+
+    private function detectUrgencyFlags(string $title, string $description): ?array
+    {
+        $text = strtolower($title.' '.$description);
+        $flags = [];
+
+        $urgencyKeywords = [
+            'срочно' => 'urgency',
+            'срочна' => 'urgency',
+            'торг' => 'negotiable',
+            'торгуюсь' => 'negotiable',
+            'переезд' => 'relocation',
+            'переезжаю' => 'relocation',
+            'закрываю' => 'collection_closing',
+            'закрываю коллекцию' => 'collection_closing',
+            'нужно сегодня' => 'urgent_today',
+            'нужно завтра' => 'urgent_soon',
+            'срочно нужны' => 'urgent_need',
+            'по металлу' => 'at_melt',
+            'по курсу' => 'at_rate',
+        ];
+
+        foreach ($urgencyKeywords as $keyword => $flag) {
+            if (str_contains($text, $keyword)) {
+                $flags[$flag] = true;
+            }
+        }
+
+        return empty($flags) ? null : array_keys($flags);
     }
 }

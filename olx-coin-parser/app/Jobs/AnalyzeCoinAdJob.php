@@ -78,6 +78,8 @@ class AnalyzeCoinAdJob implements ShouldQueue
 
             $analysis->update([
                 'price_comparison' => $comparisonData,
+                'prices' => $comparisonData['prices'] ?? null,
+                'is_fresh_deal' => $comparisonData['is_fresh_deal'] ?? false,
                 'verdict' => $comparisonData['verdict'] ?? Verdict::Unknown->value,
                 'margin_percent' => $comparisonData['margin_percent'] ?? 0,
                 'profit_uah' => $comparisonData['profit_uah'] ?? 0,
@@ -90,7 +92,7 @@ class AnalyzeCoinAdJob implements ShouldQueue
 
             $profileUpdater->updateFromAnalysis($this->ad, $analysis);
 
-            if (in_array($comparisonData['verdict'], [Verdict::Gold->value, Verdict::Good->value])) {
+            if (in_array($comparisonData['verdict'], [Verdict::Platinum->value, Verdict::Good->value])) {
                 Log::info('Sending alert notification...');
                 $notifier->notify($this->ad, $analysis);
             }

@@ -4,7 +4,7 @@ namespace App\Enums;
 
 enum Verdict: string
 {
-    case Gold = 'GOLD';
+    case Platinum = 'PLATINUM';
     case Good = 'GOOD';
     case Ok = 'OK';
     case Pass = 'PASS';

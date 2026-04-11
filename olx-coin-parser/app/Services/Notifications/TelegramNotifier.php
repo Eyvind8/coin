@@ -75,7 +75,7 @@ class TelegramNotifier implements AlertNotifierInterface
         $verdict = $analysis->verdict;
 
         $emoji = match ($verdict) {
-            Verdict::Gold->value => "\xF0\x9F\x94\xA5",
+            Verdict::Platinum->value => "\xF0\x9F\x92\x8E",
             Verdict::Good->value => "\xE2\x9C\x85",
             default => "\xE2\x84\xB9\xEF\xB8\x8F",
         };

@@ -11,12 +11,13 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class OlxAd extends Model
 {
     use HasFactory;
+
     protected $table = 'olx_ads';
 
     protected $fillable = [
         'olx_id', 'title', 'price', 'currency', 'description', 'raw_data',
         'url', 'photos_count', 'category', 'seller_id', 'seller_name',
-        'seller_ads_count', 'seller_rating', 'status',
+        'seller_ads_count', 'seller_rating', 'status', 'urgency_flags',
         'published_at', 'first_seen_at', 'last_updated_at', 'removed_at',
     ];
 
@@ -24,6 +25,7 @@ class OlxAd extends Model
     {
         return [
             'raw_data' => 'array',
+            'urgency_flags' => 'array',
             'published_at' => 'datetime',
             'first_seen_at' => 'datetime',
             'last_updated_at' => 'datetime',
@@ -60,5 +62,16 @@ class OlxAd extends Model
     public function scopeUnanalyzed($query)
     {
         return $query->whereDoesntHave('analyses');
+    }
+
+    public function getAgeHoursAttribute(): int
+    {
+        $timestamp = $this->first_seen_at ?? $this->published_at ?? $this->created_at;
+
+        if ($timestamp === null) {
+            return 999;
+        }
+
+        return (int) now()->diffInHours($timestamp);
     }
 }
